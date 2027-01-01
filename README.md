@@ -8,8 +8,10 @@ support. Instead of a flat, comment-cluttered text file, your entries are groupe
 **categories you define** — with an always-on-top **"No category"** group for anything
 uncategorized.
 
-Because SimpleHost modifies a protected system file, it runs **elevated (as
-administrator)**.
+Because the system `hosts` file is protected, SimpleHost must be **run as administrator** to
+save changes to it. Any other `hosts` file can be edited without elevation.
+
+![The main window of SimpleHost: the entries of a hosts file, each with its switch, and the form to add one](docs/screenshot.png)
 
 ---
 
@@ -28,17 +30,21 @@ administrator)**.
 - **Automatic backup** of the `hosts` file before every write.
 - **Optional DNS cache flush** (`ipconfig /flushdns`) after saving, so changes take
   effect immediately.
-- **Deep-link automation** via the `simplehost://` URL protocol (see below).
+- **Deep links** — the app handles `simplehost://` links (see
+  [below](#url-protocol-deep-links) for what is still missing).
 
 ### Managing entries at scale
 
-- **Search / filter** by hostname, IP address, or category.
-- **Profiles / bulk category toggle** — enable or disable an entire category (or a named
-  profile) in a single click, e.g. switch between "Work" and "Home" setups.
-- **Import / export** a single category or the whole file, to and from other `hosts`
-  files.
-- **Remote subscriptions** — subscribe to a remote `hosts` list (e.g. an ad-block list)
-  that auto-refreshes into its own category.
+- **Search** by hostname, IP address, or description, in a single box.
+- **Bulk category toggle** — enable or disable an entire category in a single click.
+- **Profiles** — save the current setup under a name, e.g. "Work" or "Home", then preview it
+  or switch back to it later. A "Default" profile keeps the file as it was the first time the
+  app ran.
+- **Import / export** — import the entries of another `hosts` file (they land in "No
+  category"), or export the whole configuration.
+- **Subscriptions** — subscribe to a `hosts` list (e.g. an ad-block list), by URL or by local
+  file path, and refresh it on demand into its own category. The list of subscriptions is
+  kept in memory: it is lost when the app exits.
 - **Bulk multi-select operations** — move, toggle, delete, or re-categorize many entries
   at once.
 
@@ -55,7 +61,6 @@ administrator)**.
 - **Follows the system light/dark theme** (Fluent, Windows 11).
 - **System tray** quick toggles for profiles and categories, without opening the main
   window.
-- **CLI companion** mirroring the `simplehost://` actions — handy from a terminal or WSL.
 
 ---
 
@@ -63,7 +68,7 @@ administrator)**.
 
 - **Windows 11**
 - **.NET 10 Desktop Runtime** (for framework-dependent builds)
-- **Administrator rights** — required to modify the system `hosts` file
+- **Administrator rights** — required to save changes to the system `hosts` file
 
 ---
 
@@ -112,8 +117,9 @@ marker) belongs to that category:
 The `hosts` file lives under `C:\Windows\System32\drivers\etc\`, which only administrators
 can modify. SimpleHost therefore:
 
-- Ships a **UAC application manifest** requesting `requireAdministrator`, so Windows
-  prompts for elevation when the app launches.
+- Checks for administrator rights when you apply changes to the system file, and refuses to
+  write without them. The app does **not** ask for elevation by itself: right-click
+  `SimpleHost.exe` and choose **Run as administrator**.
 - Writes an **automatic backup** of the current `hosts` file before applying any change,
   so you can always roll back.
 
@@ -124,7 +130,7 @@ can modify. SimpleHost therefore:
 By default SimpleHost targets the protected Windows system `hosts` file, which requires
 elevation to write. For local testing — or just to explore the app without touching your
 system configuration — point it at **any custom file** instead. A custom file is read and
-written **without administrator elevation**, so the app never prompts for UAC and your real
+written **without administrator elevation**, so your real
 `hosts` file is left completely untouched.
 
 The repository ships a ready-made sample at
@@ -156,8 +162,12 @@ like without ever affecting your real system configuration.
 
 ## URL protocol (deep links)
 
-SimpleHost registers a custom `simplehost://` URL scheme. Opening such a link (from a
-browser, a script, or the CLI companion) launches the app and performs an action.
+SimpleHost handles links of a custom `simplehost://` URL scheme. It receives the link as its
+command-line argument; if the app is already running, the link is handed to that instance.
+
+> **Not wired yet:** the app does not register the scheme with Windows. The code exists
+> (`WindowsUrlSchemeRegistrar`), but nothing calls it, so a link only works from a browser
+> once the scheme is registered by hand.
 
 | Action  | Example |
 |---------|---------|
@@ -169,7 +179,7 @@ browser, a script, or the CLI companion) launches the app and performs an action
 
 - **`update`, `delete`, and `disable` always prompt for confirmation** before touching the
   `hosts` file. Any web page can trigger a link, so destructive actions are never silent.
-- Read/focus links simply open the app scrolled to the target entry.
+- A link stages a **pending change**: nothing is written until you apply it.
 - On `add`, the optional `comment` parameter sets the new entry's **Description** (the
   trailing `#` note on its line).
 
@@ -183,8 +193,8 @@ which keeps the core fully unit-testable without Windows.
 
 ```text
 ┌─────────────────────────────────────────────┐
-│ Presentation   WPF (MVVM) · simplehost:// ·  │  →  depends on Application
-│                CLI companion                 │
+│ Presentation   WPF (MVVM) · system tray ·    │  →  depends on Application
+│                simplehost:// links           │
 ├─────────────────────────────────────────────┤
 │ Infrastructure  hosts reader/writer · backup │  →  implements Application ports
 │                 · DNS flush · URL registration│
@@ -204,31 +214,33 @@ which keeps the core fully unit-testable without Windows.
 - **Infrastructure** — adapters: the `hosts`-file reader/writer that parses and serializes
   the `#`-marker format, backup, DNS flush, and Windows registry registration of the
   `simplehost://` scheme.
-- **Presentation** — the WPF UI (MVVM), the `simplehost://` deep-link entry point, and the
-  CLI companion.
+- **Presentation** — the WPF UI (MVVM), the system tray, and the `simplehost://` deep-link
+  entry point. The view models live in their own project, free of WPF, so that they are
+  tested without Windows.
 
 ---
 
 ## Testing & quality
 
-Quality bars are **non-negotiable** and enforced in CI:
-
 - **Detroit-style (classicist) TDD** — tests assert on observable **state / output** using
   **real** domain and application objects. Test doubles are used only at the true external
   boundaries (file system, registry, DNS). The `#`-marker **parse ⇄ serialize round-trip**
   is a prime state-based test target.
-- **100% line + branch coverage**, enforced with **coverlet**.
-- **100% mutation score**, enforced with **Stryker.NET**.
+- **Coverage**, measured with **coverlet**: 1,287 tests cover 98.9% of the lines and 96.4% of
+  the branches (everything but the WPF project, which has no tests).
+- **Mutation testing** with **Stryker.NET**: the domain scores 97.5%.
+
+The target is 100% for both. There is no CI yet, so nothing enforces it.
 
 ```bash
 # Run the test suite with coverage
 dotnet test --collect:"XPlat Code Coverage"
 
-# Run mutation testing
-dotnet stryker
+# Run mutation testing on a layer (dotnet tool install -g dotnet-stryker)
+cd tests/SimpleHost.Domain.Tests && dotnet stryker
 ```
 
-Test stack: **xUnit** + a fluent assertion library.
+Test stack: **xUnit** + **Shouldly**.
 
 ---
 
@@ -289,6 +301,9 @@ the cross-platform [SixLabors.ImageSharp](https://github.com/SixLabors/ImageShar
 
 ## Building a release
 
+From Linux / WSL, `make build` packages a self-contained build into `dist/SimpleHost/`, with
+the sample `hosts` file and a launcher that opens it. Or publish it yourself:
+
 ```bash
 # Framework-dependent (smaller; requires the .NET 10 Desktop Runtime on the target machine)
 dotnet publish src/SimpleHost.Presentation -c Release
@@ -305,8 +320,13 @@ prerequisite.
 
 ## Project status
 
-**Early / planned.** This README documents the intended design; implementation is just
-beginning.
+**Usable, not released yet.** What [Features](#features) lists is in the app. There is
+no packaged download: [build it yourself](#building-a-release).
+
+Written but not wired into the app:
+
+- the registration of the `simplehost://` scheme with Windows;
+- a command-line companion mirroring the `simplehost://` actions.
 
 ---
 
